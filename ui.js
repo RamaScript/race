@@ -18,7 +18,13 @@ const ids = [
   "createRoomBtn",
   "joinRoomBtn",
   "gatewayNotice",
-  "gatewayLog",
+  "createOptionsCard",
+  "createSummary",
+  "closeCreateOptionsBtn",
+  "roomLengthOptions",
+  "roomParagraphCountOptions",
+  "roomDifficultyOptions",
+  "confirmCreateBtn",
   "lobbyRoomCode",
   "lobbyStatusBadge",
   "copyLobbyCodeBtn",
@@ -31,7 +37,6 @@ const ids = [
   "chatMessages",
   "chatInput",
   "sendChatBtn",
-  "lobbyLog",
   "raceRoomCode",
   "raceStatusBadge",
   "copyRaceCodeBtn",
@@ -46,7 +51,6 @@ const ids = [
   "liveProgress",
   "liveMistakes",
   "liveTimer",
-  "raceLog",
   "resultsPanel",
   "resultsWinner",
   "resultsSummary",
@@ -94,15 +98,55 @@ export function toast(message, type = "info", duration = 2600) {
 }
 
 function renderGateway(view) {
+  const summaryNode = refs.createSummary || document.getElementById("createSummary");
+  const createOptionsCard = refs.createOptionsCard || document.getElementById("createOptionsCard");
+  const lengthOptions = refs.roomLengthOptions || document.getElementById("roomLengthOptions");
+  const paragraphOptions =
+    refs.roomParagraphCountOptions || document.getElementById("roomParagraphCountOptions");
+  const difficultyOptions =
+    refs.roomDifficultyOptions || document.getElementById("roomDifficultyOptions");
+
   refs.nameInput.value = view.nameValue;
   refs.joinCodeInput.value = view.joinCodeValue;
   refs.gatewayNotice.textContent = view.gatewayNotice;
+  refs.gatewayNotice.classList.toggle("is-hidden", !view.gatewayNotice);
+  if (summaryNode) {
+    summaryNode.textContent = view.createSummary;
+  }
+  createOptionsCard?.classList.toggle("is-hidden", !view.createOptionsOpen);
+
+  renderChoiceGroup(lengthOptions, String(view.createSettings.length), view.busy.any);
+  renderChoiceGroup(
+    paragraphOptions,
+    String(view.createSettings.paragraphCount),
+    view.busy.any,
+  );
+  renderChoiceGroup(difficultyOptions, String(view.createSettings.difficulty), view.busy.any);
+
+  refs.createRoomBtn.classList.toggle("is-hidden", view.createOptionsOpen);
+  refs.closeCreateOptionsBtn.classList.toggle("is-hidden", !view.createOptionsOpen);
 
   setButtonState(refs.createRoomBtn, {
+    label: "Set up room",
+    loadingLabel: "Set up room",
+    loading: false,
+    disabled: view.busy.any,
+    quiet: false,
+  });
+
+  setButtonState(refs.closeCreateOptionsBtn, {
+    label: "Close",
+    loadingLabel: "Close",
+    loading: false,
+    disabled: view.busy.any,
+    quiet: true,
+  });
+
+  setButtonState(refs.confirmCreateBtn, {
     label: "Create room",
     loadingLabel: "Creating",
     loading: view.busy.create,
-    disabled: view.busy.any,
+    disabled: view.busy.any || !view.createOptionsOpen,
   });
 
   setButtonState(refs.joinRoomBtn, {
@@ -111,8 +155,6 @@ function renderGateway(view) {
     loading: view.busy.join,
     disabled: view.busy.any,
   });
-
-  renderLogs(refs.gatewayLog, view.logs, "Actions will appear here.");
 }
 
 function renderLobby(view) {
@@ -208,8 +250,6 @@ function renderLobby(view) {
         )
         .join("")
     : '<div class="empty-state compact">Lobby chat will appear here.</div>';
-
-  renderLogs(refs.lobbyLog, view.logs, "Events will appear here.");
 }
 
 function renderRace(view) {
@@ -335,25 +375,6 @@ function renderRace(view) {
         )
         .join("")
     : "";
-
-  renderLogs(refs.raceLog, view.logs, "Race events will appear here.");
-}
-
-function renderLogs(target, logs, emptyText) {
-  const recent = [...logs].slice(0, 10);
-
-  target.innerHTML = recent.length
-    ? recent
-        .map(
-          (entry) => `
-            <div class="log-row">
-              <span class="log-time">${escapeHtml(entry.timeLabel)}</span>
-              <span class="log-text">${escapeHtml(entry.message)}</span>
-            </div>
-          `,
-        )
-        .join("")
-    : `<div class="empty-state compact">${escapeHtml(emptyText)}</div>`;
 }
 
 function setBadge(node, status) {
@@ -371,6 +392,17 @@ function statusLabel(status) {
       finished: "Finished",
     }[status] || "Live"
   );
+}
+
+function renderChoiceGroup(node, selectedValue, disabled) {
+  if (!node) return;
+
+  node.querySelectorAll("[data-value]").forEach((button) => {
+    const isActive = button.dataset.value === selectedValue;
+    button.classList.toggle("is-active", isActive);
+    button.disabled = disabled;
+    button.setAttribute("aria-pressed", isActive ? "true" : "false");
+  });
 }
 
 function setButtonState(button, options) {

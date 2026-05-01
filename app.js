@@ -1,24 +1,28 @@
-import { APP_CONFIG } from "./config.js";
+import { APP_CONFIG, CREATE_DEFAULTS } from "./config.js";
 import { arrayUnion, db, onSnapshot, roomRef, runTransaction, updateDoc } from "./firebase.js";
 import { refs, renderApp, toast } from "./ui.js";
 import {
   byLane,
+  buildRaceBundle,
   clamp,
+  countCorrectChars,
   createChatMessage,
   formatDuration,
   formatPercent,
+  getCurrentParagraph,
   getOrCreatePlayerId,
-  matchPrefix,
+  getRoomParagraphs,
+  getRoomTotalChars,
   nextLane,
   normalizeName,
-  pickPrompt,
+  normalizeRoomSettings,
   playerRecord,
   pruneStalePlayers,
   randCode,
   randomFallbackName,
   round2,
+  settingsLabel,
   sortChatMessages,
-  uniqueId,
   wait,
 } from "./utils.js";
 
@@ -38,6 +42,8 @@ const state = {
   prevStatus: "idle",
   roundKey: "",
   lastSyncAt: 0,
+  createOptionsOpen: false,
+  createSettings: normalizeRoomSettings(CREATE_DEFAULTS),
   live: emptyLive(),
   busy: {
     create: false,
@@ -48,7 +54,6 @@ const state = {
     sendChat: false,
     newRound: false,
   },
-  logs: [],
 };
 
 bindEvents();
@@ -84,7 +89,11 @@ function bindEvents() {
     if (event.key === "Enter") {
       event.preventDefault();
       if (currentScreen() === "gateway") {
-        createRoom();
+        if (state.createOptionsOpen) {
+          createRoom();
+        } else {
+          openCreateOptions();
+        }
       }
     }
   });
@@ -101,8 +110,20 @@ function bindEvents() {
     }
   });
 
-  refs.createRoomBtn.addEventListener("click", createRoom);
+  refs.createRoomBtn.addEventListener("click", () => {
+    if (state.createOptionsOpen) {
+      closeCreateOptions();
+    } else {
+      openCreateOptions();
+    }
+  });
+  refs.closeCreateOptionsBtn.addEventListener("click", closeCreateOptions);
+  refs.confirmCreateBtn.addEventListener("click", createRoom);
   refs.joinRoomBtn.addEventListener("click", joinRoom);
+
+  bindChoiceGroup("roomLengthOptions", "length", (value) => value);
+  bindChoiceGroup("roomParagraphCountOptions", "paragraphCount", (value) => Number(value));
+  bindChoiceGroup("roomDifficultyOptions", "difficulty", (value) => value);
 
   refs.copyLobbyCodeBtn.addEventListener("click", copyRoomCode);
   refs.copyRaceCodeBtn.addEventListener("click", copyRoomCode);
@@ -146,28 +167,71 @@ function bindEvents() {
   });
 }
 
+function openCreateOptions() {
+  state.createOptionsOpen = true;
+  addLog("Advanced create options opened.", "room");
+  render();
+  setTimeout(() => {
+    const node = refs.roomLengthOptions || document.getElementById("roomLengthOptions");
+    node?.querySelector(".choice-pill.is-active")?.focus();
+  }, 40);
+}
+
+function closeCreateOptions() {
+  state.createOptionsOpen = false;
+  render();
+}
+
+function bindChoiceGroup(nodeId, key, parseValue) {
+  const node = refs[nodeId] || document.getElementById(nodeId);
+  if (!node) {
+    addLog("Choice group missing: " + nodeId, "room");
+    return;
+  }
+
+  node.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-value]");
+    if (!button || button.disabled) return;
+    updateCreateSettings({ [key]: parseValue(button.dataset.value) });
+  });
+}
+
+function updateCreateSettings(partial) {
+  state.createSettings = normalizeRoomSettings({
+    ...state.createSettings,
+    ...partial,
+  });
+  addLog("Create settings updated.", "room", state.createSettings);
+  render();
+}
+
 async function createRoom() {
   if (busyAny()) return;
   const name = ensureName();
   if (!name) return;
 
   await withBusy("create", async () => {
-    addLog("Creating a new room...", "room");
+    addLog("Creating a new room...", "room", state.createSettings);
     await leaveRoom(true);
+
+    const bundle = buildRaceBundle(state.createSettings);
 
     for (let attempt = 0; attempt < 18; attempt += 1) {
       const code = randCode();
       const ref = roomRef(code);
       const now = Date.now();
-      const prompt = pickPrompt();
       const roomData = {
         code,
         createdAt: now,
         createdBy: state.playerId,
         createdByName: name,
         status: "lobby",
-        prompt: prompt.text,
-        promptLabel: prompt.title,
+        settings: bundle.settings,
+        prompt: bundle.paragraphs[0] || "",
+        promptSegments: bundle.paragraphs,
+        promptLabel: bundle.label,
+        promptSourceTitles: bundle.sourceTitles,
+        totalChars: bundle.totalChars,
         round: 1,
         maxPlayers: APP_CONFIG.maxPlayers,
         countdownEndsAt: null,
@@ -203,9 +267,10 @@ async function createRoom() {
           transaction.set(ref, roomData);
         });
 
+        state.createOptionsOpen = false;
         subscribeRoom(code);
         toast("Room " + code + " created.", "success");
-        addLog("Room " + code + " created successfully.", "room");
+        addLog("Room " + code + " created successfully.", "room", bundle);
         return;
       } catch (error) {
         if (error.message !== "collision") {
@@ -424,7 +489,10 @@ async function newRound() {
           throw new Error("No racers left in the room.");
         }
 
-        const prompt = pickPrompt(room.promptLabel);
+        const bundle = buildRaceBundle(
+          room.settings || CREATE_DEFAULTS,
+          room.promptSourceTitles || [],
+        );
         const refreshedPlayers = {};
         Object.values(players).forEach((player) => {
           refreshedPlayers[player.id] = {
@@ -446,8 +514,12 @@ async function newRound() {
         transaction.update(ref, {
           players: refreshedPlayers,
           status: "lobby",
-          prompt: prompt.text,
-          promptLabel: prompt.title,
+          settings: bundle.settings,
+          prompt: bundle.paragraphs[0] || "",
+          promptSegments: bundle.paragraphs,
+          promptLabel: bundle.label,
+          promptSourceTitles: bundle.sourceTitles,
+          totalChars: bundle.totalChars,
           round: (room.round || 1) + 1,
           countdownEndsAt: null,
           raceStartedAt: null,
@@ -560,6 +632,7 @@ async function leaveRoom(silent = false) {
 function subscribeRoom(code) {
   clearRoomState(false);
   state.roomCode = code;
+  state.createOptionsOpen = false;
   state.roomUnsub = onSnapshot(roomRef(code), (snapshot) => {
     if (!snapshot.exists()) {
       addLog("Room " + code + " no longer exists.", "room");
@@ -576,7 +649,14 @@ function subscribeRoom(code) {
       return;
     }
 
-    const roundKey = code + ":" + (room.round || 1) + ":" + (room.promptLabel || "");
+    const roundKey =
+      code +
+      ":" +
+      (room.round || 1) +
+      ":" +
+      (room.totalChars || 0) +
+      ":" +
+      String((room.promptSourceTitles || []).join("|"));
 
     if (roundKey !== state.roundKey) {
       resetTyping();
@@ -620,6 +700,7 @@ function clearRoomState(renderNow = true) {
   state.prevStatus = "idle";
   state.roundKey = "";
   resetTyping();
+
   if (renderNow) {
     render();
   }
@@ -778,14 +859,17 @@ function onRaceKeydown(event) {
   }
 
   if (event.key.length === 1) {
+    const paragraphs = getRoomParagraphs(room);
+    const currentPrompt = paragraphs[state.live.segmentIndex] || "";
     const currentValue = refs.raceInput.value || "";
-    if (currentValue.length >= room.prompt.length) {
+
+    if (!currentPrompt || currentValue.length >= currentPrompt.length) {
       event.preventDefault();
       return;
     }
 
     state.live.attempts += 1;
-    if (event.key !== room.prompt[currentValue.length]) {
+    if (event.key !== currentPrompt[currentValue.length]) {
       state.live.mistakes += 1;
     }
   }
@@ -795,22 +879,57 @@ function onRaceInput() {
   const room = state.room;
   if (!room || room.status !== "racing") return;
 
-  let typed = refs.raceInput.value.replace(/\r/g, "").replace(/\n/g, " ");
-  if (typed.length > room.prompt.length) {
-    typed = typed.slice(0, room.prompt.length);
-  }
+  const paragraphs = getRoomParagraphs(room);
+  const currentPrompt = paragraphs[state.live.segmentIndex] || "";
+  if (!currentPrompt) return;
 
+  let typed = sanitizeRaceInput(refs.raceInput.value, currentPrompt.length);
   refs.raceInput.value = typed;
   keepCaretAtEnd();
 
+  if (typed.length === currentPrompt.length) {
+    completeCurrentParagraph(currentPrompt, typed, paragraphs.length);
+    refs.raceInput.value = "";
+
+    if (state.live.segmentIndex >= paragraphs.length) {
+      syncProgress(true);
+      render();
+      if (!state.live.finishSent) {
+        state.live.finishSent = true;
+        finishPlayer(getLocalStats());
+      }
+      return;
+    }
+  }
+
   syncProgress();
   render();
+}
 
-  const stats = getLocalStats();
-  if (typed === room.prompt && stats.prefix === room.prompt.length && !state.live.finishSent) {
-    state.live.finishSent = true;
-    finishPlayer(stats);
+function sanitizeRaceInput(value, maxLength) {
+  let typed = String(value || "").replace(/\r/g, "").replace(/\n/g, " ");
+  if (typed.length > maxLength) {
+    typed = typed.slice(0, maxLength);
   }
+  return typed;
+}
+
+function completeCurrentParagraph(prompt, typed, paragraphCount) {
+  const finishedIndex = state.live.segmentIndex + 1;
+  const correctChars = countCorrectChars(typed, prompt);
+
+  state.live.completedChars += prompt.length;
+  state.live.completedCorrectChars += correctChars;
+  state.live.segmentIndex += 1;
+
+  addLog(
+    "Paragraph " + finishedIndex + "/" + paragraphCount + " completed.",
+    "race",
+    {
+      correctChars,
+      promptLength: prompt.length,
+    },
+  );
 }
 
 async function finishPlayer(stats) {
@@ -835,7 +954,7 @@ async function finishPlayer(stats) {
         ...player,
         name: normalizeName(state.name),
         progress: 100,
-        currentIndex: room.prompt.length,
+        currentIndex: getRoomTotalChars(room),
         attempts: stats.attempts,
         mistakes: stats.mistakes,
         accuracy: stats.accuracy,
@@ -888,7 +1007,7 @@ function syncProgress(force = false) {
   updateDoc(roomRef(state.roomCode), {
     ["players." + state.playerId + ".name"]: normalizeName(state.name),
     ["players." + state.playerId + ".progress"]: round2(stats.progress),
-    ["players." + state.playerId + ".currentIndex"]: stats.prefix,
+    ["players." + state.playerId + ".currentIndex"]: stats.totalTyped,
     ["players." + state.playerId + ".attempts"]: stats.attempts,
     ["players." + state.playerId + ".mistakes"]: stats.mistakes,
     ["players." + state.playerId + ".accuracy"]: round2(stats.accuracy),
@@ -901,26 +1020,37 @@ function syncProgress(force = false) {
 
 function getLocalStats() {
   const room = state.room;
+  const paragraphs = getRoomParagraphs(room);
+  const currentPrompt = paragraphs[state.live.segmentIndex] || "";
   const typed = refs.raceInput.value || "";
-  const prompt = room?.prompt || "";
-  const prefix = matchPrefix(typed, prompt);
   const attempts = state.live.attempts;
   const mistakes = state.live.mistakes;
-  const accuracy = attempts > 0 ? Math.max(0, ((attempts - mistakes) / attempts) * 100) : 100;
+  const currentCorrect = countCorrectChars(typed, currentPrompt);
+  const totalTyped = state.live.completedChars + typed.length;
+  const totalCorrect = state.live.completedCorrectChars + currentCorrect;
+  const totalChars = getRoomTotalChars(room);
   const startedAt = room?.raceStartedAt || Date.now();
   const elapsedMs = Math.max(Date.now() - startedAt, 1);
-  const progress = prompt.length ? (prefix / prompt.length) * 100 : 0;
-  const wpm = prefix > 0 ? Math.round(prefix / 5 / (elapsedMs / 60000)) : 0;
+  const accuracy =
+    attempts > 0
+      ? Math.max(0, (totalCorrect / attempts) * 100)
+      : totalTyped > 0
+        ? Math.max(0, (totalCorrect / totalTyped) * 100)
+        : 100;
+  const progress = totalChars ? (totalTyped / totalChars) * 100 : 0;
+  const wpm = totalCorrect > 0 ? Math.round(totalCorrect / 5 / (elapsedMs / 60000)) : 0;
 
   return {
     typed,
-    prefix,
     attempts,
     mistakes,
     accuracy,
     elapsedMs,
     progress,
     wpm,
+    totalTyped,
+    totalCorrect,
+    totalChars,
   };
 }
 
@@ -936,7 +1066,7 @@ function getDisplayPlayers() {
       ...players[index],
       name: normalizeName(state.name),
       progress: round2(stats.progress),
-      currentIndex: stats.prefix,
+      currentIndex: stats.totalTyped,
       attempts: stats.attempts,
       mistakes: stats.mistakes,
       accuracy: round2(stats.accuracy),
@@ -971,6 +1101,7 @@ function getRankedPlayers() {
 
 function buildLobbySteps(room, players, self, isHost) {
   const readyCount = players.filter((player) => player.ready).length;
+  const trackSummary = room ? settingsLabel(room.settings || CREATE_DEFAULTS) : settingsLabel(state.createSettings);
 
   if (!room) {
     return [
@@ -982,12 +1113,12 @@ function buildLobbySteps(room, players, self, isHost) {
       {
         number: 2,
         title: "Create or join",
-        body: "Create room generates the code automatically. Join room only needs a 4-digit code.",
+        body: "Create room opens advanced settings first. Join room only needs a 4-digit code.",
       },
       {
         number: 3,
-        title: "Move into the lobby",
-        body: "Once inside, the ready button, start button, player list, and chat all appear there.",
+        title: "Track setup",
+        body: "Default setup is " + trackSummary + ". You can change it before creating.",
       },
     ];
   }
@@ -1003,12 +1134,12 @@ function buildLobbySteps(room, players, self, isHost) {
         },
         {
           number: 2,
-          title: "Wait for players",
-          body: players.length + " of " + APP_CONFIG.maxPlayers + " seats are filled.",
+          title: "Track is ready",
+          body: trackSummary + ". " + players.length + " of " + APP_CONFIG.maxPlayers + " seats are filled.",
         },
         {
           number: 3,
-          title: "Let everyone ready up",
+          title: "Wait for ready signals",
           body: readyCount + " of " + players.length + " racers are ready right now.",
         },
         {
@@ -1026,13 +1157,13 @@ function buildLobbySteps(room, players, self, isHost) {
       {
         number: 1,
         title: "You are inside the room",
-        body: "Room code is <code>" + room.code + "</code>. You do not need to enter another code now.",
+        body: "Room code is <code>" + room.code + "</code>. No second code is needed now.",
         html: true,
       },
       {
         number: 2,
-        title: "Check the player list",
-        body: players.length + " racers are here. The host is marked in the list.",
+        title: "Track setup",
+        body: "This round uses " + trackSummary + ".",
       },
       {
         number: 3,
@@ -1042,7 +1173,7 @@ function buildLobbySteps(room, players, self, isHost) {
       {
         number: 4,
         title: "Watch the countdown",
-        body: "The host starts everyone together. After that, the race screen opens automatically.",
+        body: "The host starts everyone together and the race screen opens automatically.",
       },
     ];
   }
@@ -1061,13 +1192,13 @@ function buildLobbySteps(room, players, self, isHost) {
       },
       {
         number: 2,
-        title: "Get your hands set",
-        body: "Cars are lined up and the same paragraph is loaded for everyone.",
+        title: "Track setup",
+        body: trackSummary + ". Everyone gets the same order of paragraphs.",
       },
       {
         number: 3,
-        title: "Do not click twice",
-        body: "Buttons are locked while actions are running so the room stays clean.",
+        title: "Auto-jump is on",
+        body: "Reach the end of each paragraph and the next one loads instantly, even after mistakes.",
       },
     ];
   }
@@ -1076,20 +1207,20 @@ function buildLobbySteps(room, players, self, isHost) {
     return [
       {
         number: 1,
-        title: "Type the paragraph",
-        body: "Your car moves forward as your correct progress grows.",
+        title: "Type to the end",
+        body: "Your car moves with total typed progress, not only the first perfect streak.",
       },
       {
         number: 2,
-        title: "Watch your stats",
-        body: "WPM, accuracy, mistakes, and progress update live below the prompt.",
+        title: "Next paragraph is automatic",
+        body: "As soon as one paragraph ends, the next one appears without extra clicks.",
       },
       {
         number: 3,
-        title: "Finish to lock result",
+        title: "Accuracy still matters",
         body: room.winnerName
           ? room.winnerName + " already finished first. Finish now to stay on the board."
-          : "The first clean finisher locks the winner and opens the final finish window.",
+          : "Mistakes lower accuracy and WPM, so clean typing still matters.",
       },
     ];
   }
@@ -1109,7 +1240,7 @@ function buildLobbySteps(room, players, self, isHost) {
       number: 3,
       title: isHost ? "Create the next round" : "Wait for the next round",
       body: isHost
-        ? "Use New round to load a fresh paragraph."
+        ? "Use New round to load the same settings with fresh paragraphs."
         : "The host can send everyone back to a fresh lobby.",
     },
   ];
@@ -1135,7 +1266,7 @@ function buildRaceBanner(room, self) {
       return room.winnerName + " finished first. " + secondsLeft + "s left for the board.";
     }
 
-    return "Cars move with correct progress. Type the paragraph exactly as shown.";
+    return "Reach the end of each paragraph to auto-load the next one. Accuracy still decides how clean the win looks.";
   }
 
   if (room.status === "finished") {
@@ -1152,6 +1283,20 @@ function buildViewModel() {
   const players = room ? getDisplayPlayers() : [];
   const self = players.find((player) => player.id === state.playerId) || null;
   const rankedPlayers = room ? getRankedPlayers() : [];
+  const paragraphs = room ? getRoomParagraphs(room) : [];
+  const currentSegmentIndex =
+    room && room.status === "racing"
+      ? Math.min(state.live.segmentIndex, Math.max(paragraphs.length - 1, 0))
+      : 0;
+  const promptText = room ? getCurrentParagraph(room, currentSegmentIndex) : "";
+  const promptTitle = room
+    ? "Paragraph " +
+      Math.min(currentSegmentIndex + 1, Math.max(paragraphs.length, 1)) +
+      "/" +
+      Math.max(paragraphs.length, 1) +
+      " · " +
+      settingsLabel(room.settings || CREATE_DEFAULTS)
+    : "Prompt";
   const liveStats =
     room && room.status === "racing"
       ? getLocalStats()
@@ -1188,23 +1333,25 @@ function buildViewModel() {
     playerId: state.playerId,
     nameValue: state.name,
     joinCodeValue: state.joinCode,
-    gatewayNotice: APP_CONFIG.fileMode
-      ? "Create room auto-generates the code. Join room only needs the 4-digit code."
-      : "Create room auto-generates the code. Join room only needs the 4-digit code.",
+    gatewayNotice: state.createOptionsOpen
+      ? ""
+      : "Enter your name, create a room, or join with a 4-digit code.",
+    createOptionsOpen: state.createOptionsOpen,
+    createSummary: settingsLabel(state.createSettings),
+    createSettings: state.createSettings,
     busy: {
       ...state.busy,
       any: busyAnyFlag,
     },
-    logs: state.logs.map((entry) => ({
-      ...entry,
-      timeLabel: timeLabel(entry.createdAt),
-    })),
     room: room
       ? {
           code: room.code,
           status,
-          promptTitle: room.promptLabel || "Shared paragraph",
-          promptText: room.prompt || "",
+          promptTitle,
+          promptText,
+          promptCount: paragraphs.length,
+          settingsLabel: settingsLabel(room.settings || CREATE_DEFAULTS),
+          totalChars: getRoomTotalChars(room),
           winnerId: room.winnerId || null,
         }
       : null,
@@ -1254,7 +1401,15 @@ function buildViewModel() {
           { label: "Best accuracy", value: formatPercent(bestAccuracy(rankedPlayers)) },
           { label: "Racers", value: String(rankedPlayers.length) },
           { label: "Round", value: String(room.round || 1) },
-          { label: "Track", value: String((room.prompt || "").length) + " chars" },
+          {
+            label: "Track",
+            value:
+              String(getRoomTotalChars(room)) +
+              " chars · " +
+              String(paragraphs.length) +
+              " " +
+              (paragraphs.length === 1 ? "para" : "paras"),
+          },
         ]
       : [],
   };
@@ -1298,11 +1453,11 @@ function racePlaceholder(room, self) {
   if (room.status === "countdown") return "Get ready...";
   if (room.status === "finished") {
     return self?.finished
-      ? "Round finished. Check the results on the right."
+      ? "Round finished. Check the results below."
       : "Round finished. Wait for the host to start another one.";
   }
   if (self?.finished) return "You are done. Watch the remaining cars finish.";
-  return "Type the paragraph exactly as shown above.";
+  return "Type to the end of this paragraph and the next one appears automatically.";
 }
 
 function bestAccuracy(players) {
@@ -1378,15 +1533,7 @@ async function withBusy(key, fn) {
 }
 
 function addLog(message, scope = "app", extra = null) {
-  state.logs.unshift({
-    id: uniqueId("log"),
-    scope,
-    createdAt: Date.now(),
-    message,
-  });
-  state.logs = state.logs.slice(0, 40);
   console.log("[RaceBoard][" + scope + "] " + message, extra || "");
-  render();
 }
 
 function currentScreen() {
@@ -1406,6 +1553,9 @@ function emptyLive() {
     attempts: 0,
     mistakes: 0,
     finishSent: false,
+    segmentIndex: 0,
+    completedChars: 0,
+    completedCorrectChars: 0,
   };
 }
 

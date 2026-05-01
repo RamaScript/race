@@ -1,4 +1,22 @@
-import { APP_CONFIG, LANE_COLORS, PROMPTS } from "./config.js";
+import {
+  APP_CONFIG,
+  CREATE_DEFAULTS,
+  LANE_COLORS,
+  PROMPTS,
+  ROOM_OPTION_SETS,
+} from "./config.js";
+
+const DIFFICULTY_FALLBACKS = {
+  easy: ["easy", "medium", "hard"],
+  medium: ["medium", "easy", "hard"],
+  hard: ["hard", "medium", "easy"],
+};
+
+const LENGTH_TARGETS = {
+  short: 96,
+  medium: 146,
+  long: 999,
+};
 
 export function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -35,10 +53,135 @@ export function uniqueId(prefix = "id") {
   return prefix + "-" + Math.random().toString(36).slice(2, 10);
 }
 
-export function pickPrompt(previousTitle = null) {
-  const pool = PROMPTS.filter((prompt) => prompt.title !== previousTitle);
-  const source = pool.length ? pool : PROMPTS;
-  return source[Math.floor(Math.random() * source.length)];
+export function normalizeRoomSettings(settings = {}) {
+  const length = ROOM_OPTION_SETS.lengths.includes(settings.length)
+    ? settings.length
+    : CREATE_DEFAULTS.length;
+  const difficulty = ROOM_OPTION_SETS.difficulties.includes(settings.difficulty)
+    ? settings.difficulty
+    : CREATE_DEFAULTS.difficulty;
+  const parsedCount = Number(settings.paragraphCount);
+  const paragraphCount = ROOM_OPTION_SETS.paragraphCounts.includes(parsedCount)
+    ? parsedCount
+    : CREATE_DEFAULTS.paragraphCount;
+
+  return {
+    length,
+    difficulty,
+    paragraphCount,
+  };
+}
+
+export function buildRaceBundle(settings = {}, previousTitles = []) {
+  const normalized = normalizeRoomSettings(settings);
+  const sourceTitles = [];
+  const paragraphs = [];
+  const blocked = new Set(previousTitles || []);
+
+  while (paragraphs.length < normalized.paragraphCount) {
+    const prompt = pickPromptByDifficulty(normalized.difficulty, [...blocked, ...sourceTitles]);
+    sourceTitles.push(prompt.title);
+    paragraphs.push(adaptPromptLength(prompt.text, normalized.length));
+  }
+
+  return {
+    settings: normalized,
+    sourceTitles,
+    paragraphs,
+    totalChars: paragraphs.reduce((sum, paragraph) => sum + paragraph.length, 0),
+    label: settingsLabel(normalized),
+  };
+}
+
+function pickPromptByDifficulty(difficulty, blockedTitles) {
+  const blocked = new Set(blockedTitles || []);
+  const order = DIFFICULTY_FALLBACKS[difficulty] || DIFFICULTY_FALLBACKS.medium;
+
+  for (const level of order) {
+    const pool = PROMPTS.filter(
+      (prompt) => prompt.difficulty === level && !blocked.has(prompt.title),
+    );
+    if (pool.length) {
+      return pool[Math.floor(Math.random() * pool.length)];
+    }
+  }
+
+  return PROMPTS[Math.floor(Math.random() * PROMPTS.length)];
+}
+
+function adaptPromptLength(text, length) {
+  const clean = String(text || "").replace(/\s+/g, " ").trim();
+  const target = LENGTH_TARGETS[length] || LENGTH_TARGETS.medium;
+
+  if (clean.length <= target) {
+    return clean;
+  }
+
+  const slice = clean.slice(0, target + 1);
+  const boundary = Math.max(
+    slice.lastIndexOf("."),
+    slice.lastIndexOf(","),
+    slice.lastIndexOf(";"),
+    slice.lastIndexOf(" "),
+  );
+  const safeIndex = boundary > target * 0.72 ? boundary : target;
+  let result = clean.slice(0, safeIndex).trim();
+
+  if (!/[.!?]$/.test(result)) {
+    result += ".";
+  }
+
+  return result;
+}
+
+export function getRoomParagraphs(room) {
+  const raw = Array.isArray(room?.promptSegments) ? room.promptSegments : [room?.prompt || ""];
+  return raw.map((value) => String(value || "").trim()).filter(Boolean);
+}
+
+export function getRoomTotalChars(room) {
+  const stored = Number(room?.totalChars);
+  if (stored > 0) return stored;
+  return getRoomParagraphs(room).reduce((sum, paragraph) => sum + paragraph.length, 0);
+}
+
+export function getCurrentParagraph(room, segmentIndex = 0) {
+  const paragraphs = getRoomParagraphs(room);
+  if (!paragraphs.length) return "";
+  const safeIndex = clamp(segmentIndex, 0, paragraphs.length - 1);
+  return paragraphs[safeIndex] || "";
+}
+
+export function countCorrectChars(typed, prompt) {
+  const input = String(typed || "");
+  const target = String(prompt || "");
+  let count = 0;
+
+  for (let index = 0; index < input.length && index < target.length; index += 1) {
+    if (input[index] === target[index]) {
+      count += 1;
+    }
+  }
+
+  return count;
+}
+
+export function settingsLabel(settings = {}) {
+  const normalized = normalizeRoomSettings(settings);
+  return (
+    capitalize(normalized.length) +
+    " text · " +
+    normalized.paragraphCount +
+    " " +
+    (normalized.paragraphCount === 1 ? "para" : "paras") +
+    " · " +
+    capitalize(normalized.difficulty)
+  );
+}
+
+function capitalize(value) {
+  const text = String(value || "");
+  return text ? text[0].toUpperCase() + text.slice(1) : "";
 }
 
 export function playerRecord({ id, name, lane, ready, now }) {
@@ -76,14 +219,6 @@ export function nextLane(players) {
     if (!used.has(lane)) return lane;
   }
   return Object.keys(players || {}).length + 1;
-}
-
-export function matchPrefix(typed, prompt) {
-  let index = 0;
-  while (index < typed.length && index < prompt.length && typed[index] === prompt[index]) {
-    index += 1;
-  }
-  return index;
 }
 
 export function clamp(value, min, max) {

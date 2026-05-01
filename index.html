@@ -35,7 +35,7 @@
           <div class="eyebrow">Screen 2</div>
           <h1 class="hero-title">Create a room or join with a 4-digit code.</h1>
           <p class="hero-copy">
-            Create room auto-generates the code. Join room only needs the code.
+            Create room gives you the code instantly. Join room only needs that code.
           </p>
 
           <div class="field-stack">
@@ -68,7 +68,7 @@
             </label>
           </div>
 
-          <div class="button-row">
+          <div class="button-row gateway-actions">
             <button id="createRoomBtn" class="btn btn-primary" type="button">
               <span class="btn-spinner" aria-hidden="true"></span>
               <span class="btn-text">Create room</span>
@@ -79,13 +79,80 @@
             </button>
           </div>
 
+          <div id="createOptionsCard" class="screen-card inner-card create-panel is-hidden">
+            <div class="builder-head">
+              <div>
+                <div class="eyebrow builder-eyebrow">Track builder</div>
+                <h2 class="builder-title">Set the vibe before the room goes live.</h2>
+              </div>
+              <div class="builder-head-side">
+                <div id="createSummary" class="builder-summary">Medium text · 2 paras · Medium</div>
+                <button id="closeCreateOptionsBtn" class="builder-close" type="button">Close</button>
+              </div>
+            </div>
+
+            <div class="builder-grid">
+              <section class="builder-block">
+                <div class="builder-label-row">
+                  <span class="field-label">Paragraph length</span>
+                  <span class="builder-hint">How dense the text feels</span>
+                </div>
+                <div id="roomLengthOptions" class="choice-row" role="group" aria-label="Paragraph length">
+                  <button class="choice-pill" type="button" data-value="short">Short</button>
+                  <button class="choice-pill" type="button" data-value="medium">Medium</button>
+                  <button class="choice-pill" type="button" data-value="long">Long</button>
+                </div>
+              </section>
+
+              <section class="builder-block">
+                <div class="builder-label-row">
+                  <span class="field-label">How many paragraphs</span>
+                  <span class="builder-hint">Longer battles or quick sprints</span>
+                </div>
+                <div id="roomParagraphCountOptions" class="choice-row" role="group" aria-label="How many paragraphs">
+                  <button class="choice-pill" type="button" data-value="1">1</button>
+                  <button class="choice-pill" type="button" data-value="2">2</button>
+                  <button class="choice-pill" type="button" data-value="3">3</button>
+                  <button class="choice-pill" type="button" data-value="4">4</button>
+                </div>
+              </section>
+
+              <section class="builder-block">
+                <div class="builder-label-row">
+                  <span class="field-label">Difficulty</span>
+                  <span class="builder-hint">Clean flow or sharper pressure</span>
+                </div>
+                <div id="roomDifficultyOptions" class="choice-row" role="group" aria-label="Difficulty">
+                  <button class="choice-pill" type="button" data-value="easy">Easy</button>
+                  <button class="choice-pill" type="button" data-value="medium">Medium</button>
+                  <button class="choice-pill" type="button" data-value="hard">Hard</button>
+                </div>
+              </section>
+            </div>
+
+            <div class="builder-foot">
+              <p class="builder-note">
+                4-digit code is generated automatically. Up to 5 racers can jump into the same track.
+              </p>
+              <button id="confirmCreateBtn" class="btn btn-primary" type="button">
+                <span class="btn-spinner" aria-hidden="true"></span>
+                <span class="btn-text">Create room</span>
+              </button>
+            </div>
+          </div>
+
           <div id="gatewayNotice" class="notice-line"></div>
 
           <div class="screen-card inner-card">
             <div class="section-head">
-              <h2>Live log</h2>
+              <h2>How it works</h2>
             </div>
-            <div id="gatewayLog" class="log-list"></div>
+            <div class="point-list">
+              <div class="point-row"><span>1.</span><p>Enter your name once. That same name shows in lobby, chat, and race.</p></div>
+              <div class="point-row"><span>2.</span><p>Create room shows ready-made advanced settings. Join room only needs the 4-digit code.</p></div>
+              <div class="point-row"><span>3.</span><p>In the lobby everyone can ready up, chat, and wait for the host to start.</p></div>
+              <div class="point-row"><span>4.</span><p>During the race, each finished paragraph auto-loads the next one and the cars move live.</p></div>
+            </div>
           </div>
         </div>
       </section>
@@ -155,13 +222,6 @@
               </button>
             </div>
           </section>
-
-          <section class="screen-card">
-            <div class="section-head">
-              <h2>Event log</h2>
-            </div>
-            <div id="lobbyLog" class="log-list"></div>
-          </section>
         </div>
       </section>
 
@@ -198,7 +258,7 @@
             <div class="typing-shell">
               <textarea
                 id="raceInput"
-                rows="5"
+                rows="4"
                 spellcheck="false"
                 autocapitalize="none"
                 autocomplete="off"
@@ -242,13 +302,6 @@
               <div id="resultsWinner"></div>
               <div id="resultsSummary" class="metrics-grid"></div>
               <div id="resultsStandings" class="standing-list"></div>
-            </section>
-
-            <section class="screen-card">
-              <div class="section-head">
-                <h2>Event log</h2>
-              </div>
-              <div id="raceLog" class="log-list"></div>
             </section>
           </div>
         </div>
