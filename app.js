@@ -132,7 +132,9 @@ function bindEvents() {
 
   refs.readyBtn.addEventListener("click", toggleReady);
   refs.startRaceBtn.addEventListener("click", startRace);
-  refs.newRoundBtn.addEventListener("click", newRound);
+  refs.successNewRoundBtn.addEventListener("click", newRound);
+  refs.successLobbyBtn.addEventListener("click", () => leaveRoom(true)); // Re-joins implicitly
+  refs.successLeaveBtn.addEventListener("click", () => leaveRoom(false));
 
   refs.chatInput.addEventListener("input", () => {
     state.chatDraft = refs.chatInput.value;
@@ -893,11 +895,11 @@ function onRaceInput() {
 
     if (state.live.segmentIndex >= paragraphs.length) {
       syncProgress(true);
-      render();
       if (!state.live.finishSent) {
         state.live.finishSent = true;
         finishPlayer(getLocalStats());
       }
+      render();
       return;
     }
   }
@@ -1539,7 +1541,12 @@ function addLog(message, scope = "app", extra = null) {
 function currentScreen() {
   if (!state.splashDone) return "splash";
   if (!state.room) return "gateway";
-  return state.room.status === "lobby" ? "lobby" : "race";
+  if (state.room.status === "lobby") return "lobby";
+  
+  const self = state.room.players?.[state.playerId];
+  if (self?.finished) return "success";
+  
+  return "race";
 }
 
 function resetTyping() {

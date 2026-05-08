@@ -1310,6 +1310,114 @@ textarea::placeholder {
   border-radius: 999px;
 }
 
+/* Success Screen */
+.success-container {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.success-header {
+  margin-bottom: 48px;
+  text-align: center;
+  animation: fade-down 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.success-header .hero-title {
+  font-size: 64px;
+  background: linear-gradient(135deg, #fff, var(--blue), var(--cyan));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 30px rgba(77, 159, 255, 0.3));
+  margin-top: 8px;
+}
+
+.success-grid {
+  display: grid;
+  grid-template-columns: 1.2fr 0.8fr;
+  gap: 32px;
+}
+
+.success-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.success-stat-card {
+  padding: 24px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  animation: stat-pop 0.5s cubic-bezier(0.17, 0.67, 0.83, 0.67) forwards;
+  opacity: 0;
+}
+
+.success-stat-card:nth-child(1) { animation-delay: 0.1s; }
+.success-stat-card:nth-child(2) { animation-delay: 0.2s; }
+.success-stat-card:nth-child(3) { animation-delay: 0.3s; }
+
+.success-stat-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--subtle);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.success-stat-value {
+  font-size: 42px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  background: linear-gradient(135deg, #fff, var(--muted));
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.success-main-stack,
+.success-side-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.action-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.standings-card {
+  background: 
+    linear-gradient(180deg, rgba(255, 255, 255, 0.03), transparent),
+    rgba(255, 255, 255, 0.015);
+}
+
+@keyframes fade-down {
+  from {
+    opacity: 0;
+    transform: translateY(-20px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes stat-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.9) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
 @media (max-width: 1080px) {
   .lobby-grid,
   .lobby-bottom-grid,

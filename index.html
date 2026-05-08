@@ -290,19 +290,62 @@
             </div>
           </section>
 
-          <div class="race-side-stack">
-            <section id="resultsPanel" class="screen-card is-hidden">
-              <div class="section-head">
-                <h2>Results</h2>
-                <button id="newRoundBtn" class="btn btn-secondary is-hidden" type="button">
-                  <span class="btn-spinner" aria-hidden="true"></span>
-                  <span class="btn-text">New round</span>
-                </button>
+        </div>
+      </section>
+
+      <section id="successScreen" class="screen screen-pad is-hidden">
+        <div class="success-container">
+          <header class="success-header">
+            <div class="eyebrow">Round Complete</div>
+            <h1 id="successTitle" class="hero-title">You Finished!</h1>
+          </header>
+
+          <div class="success-grid">
+            <div class="success-main-stack">
+              <div id="successStats" class="success-stats-row">
+                <!-- High-impact stats cards will be injected here -->
               </div>
-              <div id="resultsWinner"></div>
-              <div id="resultsSummary" class="metrics-grid"></div>
-              <div id="resultsStandings" class="standing-list"></div>
-            </section>
+
+              <div class="screen-card standings-card">
+                <div class="section-head">
+                  <h2>Leaderboard</h2>
+                </div>
+                <div id="successStandings" class="standing-list">
+                  <!-- Final positions -->
+                </div>
+              </div>
+            </div>
+
+            <aside class="success-side-stack">
+              <div class="screen-card actions-card">
+                <div class="section-head">
+                  <h2>Next Steps</h2>
+                </div>
+                <div class="button-row action-stack">
+                  <button id="successNewRoundBtn" class="btn btn-primary is-hidden" type="button">
+                    <span class="btn-spinner" aria-hidden="true"></span>
+                    <span class="btn-text">New round</span>
+                  </button>
+                  <button id="successLobbyBtn" class="btn btn-secondary" type="button">
+                    <span class="btn-spinner" aria-hidden="true"></span>
+                    <span class="btn-text">Back to lobby</span>
+                  </button>
+                  <button id="successLeaveBtn" class="btn btn-ghost" type="button">
+                    <span class="btn-spinner" aria-hidden="true"></span>
+                    <span class="btn-text">Leave room</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="successOthersSection" class="screen-card others-card">
+                <div class="section-head">
+                  <h2>Other Racers</h2>
+                </div>
+                <div id="successOthersList" class="standing-list">
+                  <!-- Live updates of those still racing -->
+                </div>
+              </div>
+            </aside>
           </div>
         </div>
       </section>

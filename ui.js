@@ -51,12 +51,22 @@ const ids = [
   "liveProgress",
   "liveMistakes",
   "liveTimer",
-  "resultsPanel",
-  "resultsWinner",
-  "resultsSummary",
-  "resultsStandings",
-  "newRoundBtn",
+  "successScreen",
+  "successTitle",
+  "successStats",
+  "successStandings",
+  "successNewRoundBtn",
+  "successLobbyBtn",
+  "successLeaveBtn",
+  "successOthersSection",
+  "successOthersList",
   "toastRack",
+  "modalOverlay",
+  "finishDialog",
+  "finishTitle",
+  "closeFinishModalBtn",
+  "personalStats",
+  "othersProgressList",
 ];
 
 export const refs = Object.fromEntries(
@@ -73,6 +83,7 @@ export function renderApp(view) {
   renderGateway(view);
   renderLobby(view);
   renderRace(view);
+  renderSuccess(view);
 }
 
 export function setScreen(screen) {
@@ -80,6 +91,7 @@ export function setScreen(screen) {
   refs.gatewayScreen.classList.toggle("is-hidden", screen !== "gateway");
   refs.lobbyScreen.classList.toggle("is-hidden", screen !== "lobby");
   refs.raceScreen.classList.toggle("is-hidden", screen !== "race");
+  refs.successScreen.classList.toggle("is-hidden", screen !== "success");
 }
 
 export function toast(message, type = "info", duration = 2600) {
@@ -407,6 +419,7 @@ function renderChoiceGroup(node, selectedValue, disabled) {
 
 function setButtonState(button, options) {
   const { label, loadingLabel, loading, disabled, quiet = false } = options;
+  if (!button) return;
   button.disabled = disabled;
   button.classList.toggle("is-loading", loading);
   if (quiet) {
@@ -417,5 +430,98 @@ function setButtonState(button, options) {
   const textNode = button.querySelector(".btn-text");
   if (textNode) {
     textNode.textContent = loading ? loadingLabel : label;
+  }
+}
+
+function renderSuccess(view) {
+  if (view.screen !== "success") return;
+
+  const self = view.self;
+  const room = view.room;
+  const rankedPlayers = view.rankedPlayers;
+  const isHost = room?.createdBy === view.playerId;
+
+  refs.successTitle.textContent =
+    room?.winnerId === view.playerId ? "Winner! Victory is Yours" : "Race Complete!";
+
+  // Main Stats
+  refs.successStats.innerHTML = `
+    <div class="success-stat-card">
+      <div class="success-stat-label">Speed</div>
+      <div class="success-stat-value">${self?.wpm || 0} <span style="font-size:16px; font-weight:600">WPM</span></div>
+    </div>
+    <div class="success-stat-card">
+      <div class="success-stat-label">Accuracy</div>
+      <div class="success-stat-value">${formatPercent(self?.accuracy || 100)}</div>
+    </div>
+    <div class="success-stat-card">
+      <div class="success-stat-label">Time</div>
+      <div class="success-stat-value">${formatDuration(self?.completionMs || 0)}</div>
+    </div>
+  `;
+
+  // Leaderboard (Final or Interim)
+  refs.successStandings.innerHTML = rankedPlayers
+    .map(
+      (player, index) => `
+      <div class="standing-row ${player.id === view.playerId ? "is-self" : ""}">
+        <div class="place-box">${ordinal(index + 1)}</div>
+        <div style="flex:1">
+          <div class="standing-name">${escapeHtml(player.name)}</div>
+          <div class="standing-sub">${player.wpm || 0} WPM | ${formatPercent(player.accuracy)}</div>
+        </div>
+        <div class="tag-row">
+          ${player.finished ? '<span class="tag good">Finished</span>' : '<span class="tag live">Racing</span>'}
+        </div>
+      </div>
+    `,
+    )
+    .join("");
+
+  // Next Steps Buttons
+  const canNewRound = Boolean(room && isHost && room.status === "finished");
+  setButtonState(refs.successNewRoundBtn, {
+    label: "New round",
+    loadingLabel: "Loading",
+    loading: view.busy.newRound,
+    disabled: !canNewRound || view.busy.any,
+  });
+  refs.successNewRoundBtn.classList.toggle("is-hidden", !canNewRound);
+
+  setButtonState(refs.successLobbyBtn, {
+    label: "Back to lobby",
+    loadingLabel: "Joining",
+    loading: view.busy.leave && !view.busy.any, // Simplified
+    disabled: view.busy.any,
+  });
+
+  setButtonState(refs.successLeaveBtn, {
+    label: "Leave room",
+    loadingLabel: "Leaving",
+    loading: view.busy.leave,
+    disabled: view.busy.any,
+    quiet: true,
+  });
+
+  // Others still racing
+  const othersRacing = rankedPlayers.filter((p) => !p.finished);
+  refs.successOthersSection.classList.toggle("is-hidden", othersRacing.length === 0);
+  if (othersRacing.length > 0) {
+    refs.successOthersList.innerHTML = othersRacing
+      .map(
+        (player) => `
+        <div class="standing-row">
+          <div class="lane-box" style="background:${laneColor(player.lane)}">L${player.lane}</div>
+          <div style="flex:1">
+            <div class="standing-name">${escapeHtml(player.name)}</div>
+            <div class="standing-sub">${Math.round(player.progress || 0)}% complete</div>
+          </div>
+          <div class="tag-row">
+            <span class="tag live">${player.wpm || 0} WPM</span>
+          </div>
+        </div>
+      `,
+      )
+      .join("");
   }
 }
